@@ -6,6 +6,9 @@ from fastapi import APIRouter, HTTPException, Depends
 from typing import List, Optional
 from pydantic import BaseModel, Field
 from datetime import datetime
+import traceback
+from loguru import logger
+from prisma import Json
 
 from app.core.database import prisma, get_db
 from app.services.bright_data import bright_data_service
@@ -95,7 +98,7 @@ async def create_scraper(request: CreateScraperRequest, db = Depends(get_db)):
                             "description": field.description,
                             "fieldType": field.fieldType,
                             "selector": field.selector,
-                            "visualHints": field.visualHints or {},
+                            "visualHints": Json(field.visualHints if field.visualHints else {}),
                             "isRequired": field.isRequired,
                         }
                         for field in request.fields
@@ -108,6 +111,7 @@ async def create_scraper(request: CreateScraperRequest, db = Depends(get_db)):
         return scraper
 
     except Exception as e:
+        logger.error(f"create_scraper error: {traceback.format_exc()}")
         raise HTTPException(status_code=500, detail=f"Failed to create scraper: {str(e)}")
 
 
@@ -255,13 +259,15 @@ async def run_scraper(
         )
         
         # Create job record
-        job = await prisma.scraperjob.create({
-            "scraperId": scraper_id,
-            "brightDataJobId": job_result.get("snapshot_id"),
-            "urls": urls,
-            "status": "RUNNING",
-            "startedAt": datetime.utcnow()
-        })
+        job = await prisma.scraperjob.create(
+            data={
+                "scraperId": scraper_id,
+                "brightDataJobId": job_result.get("snapshot_id"),
+                "urls": urls,
+                "status": "RUNNING",
+                "startedAt": datetime.utcnow(),
+            }
+        )
         
         return {
             "jobId": job.id,
